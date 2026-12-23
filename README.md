@@ -1,48 +1,44 @@
 # Pulser - personal health tracker
 
-Pulser is a lightweight personal desktop app for logging your heart rate and pulse and watching them change over time — with color-coded reference zones and a dark interface by default.
+Pulser is a lightweight personal desktop app for logging your blood pressure and pulse and watching them change over time, with color-coded reference zones and a dark interface by default.
+
 ![Pulser screenshot](screenshot.png)
 
 ## Features
 
-- Log heart rate and pulse readings with a date, time, and a one-tap **Now** button
-- Live charts for both metrics, shaded into green (normal), orange (borderline), and red (too low / too high) reference zones
-- Dark mode by default, with a one-click toggle to light
-- Recent readings list with quick delete
-- All data stays local in a plain CSV file — no account, no cloud
-- Packaged as a standalone app for Windows and Linux — nothing to install to just run it once it's built
+- Log systolic and diastolic pressure and pulse with a date, time and a **Now** button
+- Three charts (systolic, diastolic, pulse) with green, orange and red zones
+- Dark mode by default, with a toggle to light
+- List of the 15 most recent readings with delete
+- All data stays local in a CSV file, with a backup made before format conversion
+- Builds into a standalone app for Windows and Linux
 
 ## Download
 
-Pulser doesn't have one combined build — pick the branch that matches your OS from the branch dropdown on GitHub (or `git clone -b <branch>`).
+Clone the repository or use Code → Download ZIP. Python 3.9+ is required to build.
 
-### Windows — `windows_desktop` branch
+### Windows
 
-1. Download the `windows_desktop` branch (Code → Download ZIP, or `git clone -b windows_desktop`).
-2. Make sure Python 3.9+ is installed and on your PATH.
-3. Run `build.bat` (double-click it, or run it from a terminal).
-4. When it finishes, the app is in the `dist` folder.
+Open the `Pulser-WindowsDesktop` folder and run `build.bat`. The app will be in `dist`.
 
-### Linux — `linux_desktop` branch (tested on Fedora)
+### Linux (Fedora)
 
-1. Download the `linux_desktop` branch (Code → Download ZIP, or `git clone -b linux_desktop`).
-2. Run:
-   ```bash
-   bash build_linux.sh
-   ```
-   This installs `python3-tkinter` with `dnf` if it's missing (you may be asked for your password), sets up a virtual environment, builds the app, and adds it to your applications menu with an icon.
-3. Search for it in your app launcher, or run the binary directly from the path the script prints at the end.
+```bash
+cd Pulser-LinuxDesktop
+bash build_linux.sh
+```
 
-   On a non-Fedora distro, the script's `dnf` line is the only part that's Fedora-specific — swap it for your package manager's equivalent (e.g. `apt install python3-tk` on Debian/Ubuntu) and the rest works the same.
-
-Either way, the build script only needs to be run again if you change the code — the resulting app runs on its own afterward.
+The script installs the app and adds "Health Tracker" to your applications menu. On other distros, replace the `dnf` line with your package manager's equivalent.
 
 ## How it works
 
-- Fill in the sidebar form and hit **Add reading** to log a new entry.
-- Both charts update immediately and re-scale as your data grows.
-- The colored bands are general reference ranges (60–100 bpm = normal), not medical advice — adjust `ZONE_BOUNDS` near the top of `app.py` if you want different thresholds.
-- Readings are stored in a CSV file in your user data folder (`%APPDATA%` on Windows, `~/.local/share` on Linux) rather than next to the app itself, so your history survives updates and rebuilds.
+- Fill in the sidebar form and click **Add reading**.
+- Charts update immediately and widen their scale if a reading falls outside the default range.
+- Zones (general reference, not medical advice):
+  - Systolic: green <120, orange 120–139, red ≥140 mmHg
+  - Diastolic: green <70, orange 70–89, red ≥90 mmHg
+  - Pulse: green 60–99, orange 50–59 and 100–119, red <50 or ≥120 bpm
+- Data is stored in `%APPDATA%\HealthTracker` (Windows) or `~/.local/share/HealthTracker` (Linux). If the file format is converted, a `.bak` copy is kept next to it.
 
 ## Built with
 

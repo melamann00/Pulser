@@ -1,0 +1,7 @@
+
+health_data.csv
+__pycache__/
+output/
+build/
+dist/
+*.bak

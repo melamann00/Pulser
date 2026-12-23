@@ -32,32 +32,59 @@ def _migrate_legacy_csv(new_path: Path) -> None:
 FIELDNAMES = ["id", "timestamp", "systolic", "diastolic", "pulse"]
 TIMESTAMP_FORMAT = "%Y-%m-%d %H:%M"
 
-def _migrate_schema(path: Path) -> None:
-    if not path.exists():
-        return
-    try:
-        with open(path, "r", newline="", encoding="utf-8") as f:
-            reader = csv.DictReader(f)
-            if reader.fieldnames is None or set(reader.fieldnames) == set(FIELDNAMES):
-                return  # empty, or already on the current schema
-            rows = list(reader)
-    except OSError:
-        return
-    with open(path, "w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=FIELDNAMES)
+def _backup(path: Path) -> None:
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    shutil.copy2(path, path.with_name(f"{path.name}.{stamp}.bak"))
+
+def _read_rows(path):
+    """Zwraca (nagłówek, wiersze); obsługuje przecinki i średniki."""
+    with open(path, "r", newline="", encoding="utf-8-sig", errors="replace") as f:
+        first = f.readline()
+        f.seek(0)
+        delimiter = ";" if first.count(";") > first.count(",") else ","
+        reader = csv.DictReader(f, delimiter=delimiter)
+        rows = list(reader)
+        return reader.fieldnames, rows
+
+def _write_rows(path, rows) -> None:
+    """Zapis atomowy: najpierw plik tymczasowy, potem podmiana."""
+    tmp = f"{path}.tmp"
+    with open(tmp, "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=FIELDNAMES, extrasaction="ignore")
         writer.writeheader()
-        for row in rows:
-            writer.writerow({
-                "id": row.get("id") or uuid.uuid4().hex,
-                "timestamp": row.get("timestamp", ""),
-                "systolic": row.get("systolic", ""),
-                "diastolic": row.get("diastolic", ""),
-                "pulse": row.get("pulse", ""),
-            })
+        writer.writerows(rows)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+def _migrate_schema(path: Path) -> None:
+    if not path.exists() or path.stat().st_size == 0:
+        return
+    fields, rows = _read_rows(path)
+    with open(path, "rb") as f:
+        header = f.readline().decode("utf-8", errors="replace").strip()
+    if header == ",".join(FIELDNAMES) and all(r.get("id") for r in rows):
+        return
+    _backup(path)
+    if not fields or not {"timestamp", "pulse"} <= set(fields):
+        # Nieznany format: kopia została, zaczynamy nowy plik.
+        _write_rows(path, [])
+        return
+    for row in rows:
+        row["id"] = row.get("id") or uuid.uuid4().hex
+    _write_rows(path, rows)
 
 DATA_FILE = str(_stable_data_dir() / "health_data.csv")
 _migrate_legacy_csv(Path(DATA_FILE))
 _migrate_schema(Path(DATA_FILE))
+
+def _parse_timestamp(value: str) -> datetime:
+    for fmt in (TIMESTAMP_FORMAT, "%Y-%m-%d %H:%M:%S", "%d.%m.%Y %H:%M", "%d.%m.%Y %H:%M:%S"):
+        try:
+            return datetime.strptime(value, fmt)
+        except ValueError:
+            pass
+    raise ValueError(value)
 
 def _parse_optional_int(value) -> Optional[int]:
     if value is None or value == "":
@@ -83,39 +110,35 @@ class Reading:
             "pulse": self.pulse,
         }
 def ensure_data_file() -> None:
-    if not os.path.exists(DATA_FILE):
-        with open(DATA_FILE, "w", newline="", encoding="utf-8") as f:
-            writer = csv.DictWriter(f, fieldnames=FIELDNAMES)
-            writer.writeheader()
+    if not os.path.exists(DATA_FILE) or os.path.getsize(DATA_FILE) == 0:
+        _write_rows(DATA_FILE, [])
+
 def load_readings() -> List[Reading]:
     ensure_data_file()
     readings: List[Reading] = []
-    with open(DATA_FILE, "r", newline="", encoding="utf-8") as f:
-        reader = csv.DictReader(f)
-        for row in reader:
-            try:
-                readings.append(
-                    Reading(
-                        timestamp=datetime.strptime(row["timestamp"], TIMESTAMP_FORMAT),
-                        systolic=_parse_optional_int(row.get("systolic")),
-                        diastolic=_parse_optional_int(row.get("diastolic")),
-                        pulse=int(row["pulse"]),
-                        id=row.get("id") or uuid.uuid4().hex,
-                    )
+    _migrate_schema(Path(DATA_FILE))  # plik mógł zostać zmieniony w trakcie działania
+    for row in _read_rows(DATA_FILE)[1]:
+        try:
+            readings.append(
+                Reading(
+                    timestamp=_parse_timestamp(row["timestamp"]),
+                    systolic=_parse_optional_int(row.get("systolic")),
+                    diastolic=_parse_optional_int(row.get("diastolic")),
+                    pulse=int(row["pulse"]),
+                    id=row.get("id") or uuid.uuid4().hex,
                 )
-            except (ValueError, KeyError, TypeError):
-                continue
+            )
+        except (ValueError, KeyError, TypeError):
+            continue
     readings.sort(key=lambda r: r.timestamp)
     return readings
 def add_reading(reading: Reading) -> None:
     ensure_data_file()
-    with open(DATA_FILE, "a", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=FIELDNAMES)
-        writer.writerow(reading.to_row())
+    _migrate_schema(Path(DATA_FILE))
+    rows = _read_rows(DATA_FILE)[1]
+    _write_rows(DATA_FILE, rows + [reading.to_row()])
+
 def delete_reading(reading_id: str) -> None:
-    remaining = [r for r in load_readings() if r.id != reading_id]
-    with open(DATA_FILE, "w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=FIELDNAMES)
-        writer.writeheader()
-        for r in remaining:
-            writer.writerow(r.to_row())
+    # Filtrujemy surowe wiersze, więc błędne wpisy zostają w pliku.
+    rows = _read_rows(DATA_FILE)[1]
+    _write_rows(DATA_FILE, [r for r in rows if r.get("id") != reading_id])

@@ -110,18 +110,14 @@ class ChartCard(ctk.CTkFrame):
         self._redraw()
 
     def _compute_ylim(self) -> tuple:
-        if self.y_min is not None and self.y_max is not None:
-            lo, hi = float(self.y_min), float(self.y_max)
-        else:
-            all_vals = [
-                v for series_vals in self._values
-                for v in series_vals if not math.isnan(v)
-            ]
-            if all_vals:
-                lo = min(DEFAULT_Y_MIN, min(all_vals) - Y_PADDING)
-                hi = max(DEFAULT_Y_MAX, max(all_vals) + Y_PADDING)
-            else:
-                lo, hi = DEFAULT_Y_MIN, DEFAULT_Y_MAX
+        lo = float(DEFAULT_Y_MIN if self.y_min is None else self.y_min)
+        hi = float(DEFAULT_Y_MAX if self.y_max is None else self.y_max)
+        vals = [v for series in self._values for v in series if not math.isnan(v)]
+        if vals:
+            if min(vals) <= lo:
+                lo = min(vals) - Y_PADDING
+            if max(vals) >= hi:
+                hi = max(vals) + Y_PADDING
         return max(0, lo), hi
 
     @staticmethod
